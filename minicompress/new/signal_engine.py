@@ -43,15 +43,17 @@ class TrafficSignal:
         for direction in ["N", "E", "S", "W"]:
             freq = self.counts.get(direction, 0)
             ratio = freq / total
-            durations[direction] = max(self.min_green, min(self.max_green, int(self.min_green + (1 - ratio) * (self.max_green - self.min_green))))
+            durations[direction] = max(self.min_green, min(self.max_green, int(self.min_green + ratio * (self.max_green - self.min_green))))
 
         return durations
 
     def next_green_direction(self):
 
         current = self.state.split("_")[0]
-        candidates = [d for d in ["N", "E", "S", "W"] if d != current]
-        return max(candidates, key=lambda d: self.counts.get(d, 0))
+        sequence = ["N", "E", "S", "W"]
+        current_index = sequence.index(current)
+        next_index = (current_index + 1) % 4
+        return sequence[next_index]
 
     def step(self):
 
@@ -69,6 +71,14 @@ class TrafficSignal:
 
         self.start_time = now
         return self.state
+
+    def set_manual_direction(self, direction_code):
+        """Set manual direction and immediately make it GREEN"""
+        if direction_code in ["N", "E", "S", "W"]:
+            self.state = f"{direction_code}_GREEN"
+            self.start_time = time.time()
+            # Use the planned duration for this direction
+            self.duration = self.planned_durations.get(direction_code, self.min_green)
 
     def remaining_time(self):
 

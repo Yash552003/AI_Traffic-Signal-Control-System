@@ -1,0 +1,9 @@
+Timestamp,Event_Type,Direction,Description
+2026-04-16 02:00:44.296,MODE_CHANGE,-,AI_MODE: System started
+2026-04-16 02:01:26.560,MODE_CHANGE,-,MANUAL_MODE: Switched from automatic to manual control
+2026-04-16 02:01:27.761,MANUAL_OVERRIDE,S,Manual control: SOUTH signal activated
+2026-04-16 02:01:31.090,MANUAL_OVERRIDE,N,Manual control: NORTH signal activated
+2026-04-16 02:01:31.757,MANUAL_OVERRIDE,E,Manual control: EAST signal activated
+2026-04-16 02:01:32.470,MANUAL_OVERRIDE,S,Manual control: SOUTH signal activated
+2026-04-16 02:01:33.339,MANUAL_OVERRIDE,W,Manual control: WEST signal activated
+2026-04-16 02:01:34.657,MODE_CHANGE,-,AI_MODE: Switched from manual to automatic control

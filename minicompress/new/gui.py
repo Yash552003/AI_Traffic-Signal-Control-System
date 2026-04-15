@@ -6,6 +6,7 @@ from customtkinter import CTkImage
 
 from detector import get_counts
 from signal_engine import TrafficSignal
+from data_logger import TrafficDataLogger
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
@@ -86,10 +87,15 @@ class App:
 
         self.root = ctk.CTk()
         self.root.title("🚦 SMART TRAFFIC SIGNAL CONTROL")
-        self.root.geometry("1320x860")
+        self.root.geometry("1980x1020")
+        self.root.state("zoomed")
         self.root.configure(fg_color="#0f1724")
 
         BASE = os.path.dirname(__file__)
+
+        # Control mode: AI or MANUAL
+        self.control_mode = "AI"  # "AI" or "MANUAL"
+        self.manual_direction = "N"  # Default manual selection
 
         # ---------------- CAMERAS ----------------
         self.caps = {
@@ -108,7 +114,42 @@ class App:
 
         self.signal = TrafficSignal()
 
+        # Initialize data logger
+        self.logger = TrafficDataLogger()
+        self.logger.log_mode_change("AI_MODE", "System started")
+        self.last_logged_state = None
+
         # ---------------- UI ----------------
+        # Header Frame for Mode Selection
+        self.header_frame = ctk.CTkFrame(self.root, fg_color="#111827")
+        self.header_frame.pack(fill="x", padx=12, pady=(12, 0))
+
+        self.mode_label = ctk.CTkLabel(self.header_frame, text="Control Mode:", font=("Arial", 14, "bold"))
+        self.mode_label.pack(side="left", padx=10)
+
+        self.ai_btn = ctk.CTkButton(
+            self.header_frame, 
+            text="AI MODE", 
+            width=120, 
+            height=35,
+            font=("Arial", 12, "bold"),
+            command=self.switch_to_ai,
+            fg_color="#22c55e" if self.control_mode == "AI" else "#374151"
+        )
+        self.ai_btn.pack(side="left", padx=5)
+
+        self.manual_btn = ctk.CTkButton(
+            self.header_frame, 
+            text="MANUAL MODE", 
+            width=120, 
+            height=35,
+            font=("Arial", 12, "bold"),
+            command=self.switch_to_manual,
+            fg_color="#22c55e" if self.control_mode == "MANUAL" else "#374151"
+        )
+        self.manual_btn.pack(side="left", padx=5)
+
+        # Main content frame
         self.main_frame = ctk.CTkFrame(self.root, fg_color="#111827")
         self.main_frame.pack(fill="both", expand=True, padx=12, pady=12)
         self.main_frame.grid_columnconfigure(0, weight=3)
@@ -161,8 +202,83 @@ class App:
         )
         self.help_label.pack(pady=(20, 10), padx=18)
 
+        # Manual Control Panel (hidden by default, shown when MANUAL mode is active)
+        self.manual_control_frame = ctk.CTkFrame(self.info_frame, fg_color="#1f2937", corner_radius=10)
+        self.manual_control_frame.pack(fill="x", padx=10, pady=(10, 0))
+
+        self.manual_title = ctk.CTkLabel(
+            self.manual_control_frame,
+            text="🚨 MANUAL CONTROL",
+            font=("Arial", 14, "bold"),
+            text_color="#fbbf24"
+        )
+        self.manual_title.pack(pady=8)
+
+        # Direction buttons grid
+        self.manual_buttons_frame = ctk.CTkFrame(self.manual_control_frame, fg_color="transparent")
+        self.manual_buttons_frame.pack(fill="x", padx=8, pady=8)
+
+        self.manual_direction_buttons = {}
+        directions_info = [
+            ("NORTH", "N", "#ef4444"),
+            ("EAST", "E", "#f97316"),
+            ("SOUTH", "S", "#eab308"),
+            ("WEST", "W", "#06b6d4"),
+        ]
+
+        for dir_name, dir_code, color in directions_info:
+            btn = ctk.CTkButton(
+                self.manual_buttons_frame,
+                text=f"▶ {dir_name}",
+                width=60,
+                height=35,
+                font=("Arial", 11, "bold"),
+                fg_color=color,
+                hover_color="#374151",
+                command=lambda d=dir_code: self.set_manual_direction(d)
+            )
+            btn.pack(side="left", fill="x", expand=True, padx=3, pady=3)
+            self.manual_direction_buttons[dir_code] = btn
+
+        self.manual_status_label = ctk.CTkLabel(
+            self.manual_control_frame,
+            text="Selected: NORTH",
+            font=("Arial", 11),
+            text_color="#34d399"
+        )
+        self.manual_status_label.pack(pady=(0, 8))
+
+        # Hide manual control panel initially (shown only in MANUAL mode)
+        self.manual_control_frame.pack_forget()
+
         self.loop()
         self.root.mainloop()
+
+    def switch_to_ai(self):
+        """Switch to AI controlled mode"""
+        self.control_mode = "AI"
+        self.ai_btn.configure(fg_color="#22c55e")
+        self.manual_btn.configure(fg_color="#374151")
+        self.manual_control_frame.pack_forget()
+        self.logger.log_mode_change("AI_MODE", "Switched from manual to automatic control")
+
+    def switch_to_manual(self):
+        """Switch to manual control mode"""
+        self.control_mode = "MANUAL"
+        self.manual_btn.configure(fg_color="#22c55e")
+        self.ai_btn.configure(fg_color="#374151")
+        self.manual_control_frame.pack(fill="x", padx=10, pady=(10, 0))
+        self.logger.log_mode_change("MANUAL_MODE", "Switched from automatic to manual control")
+
+    def set_manual_direction(self, direction_code):
+        """Set the direction for manual control"""
+        self.manual_direction = direction_code
+        direction_names = {"N": "NORTH", "E": "EAST", "S": "SOUTH", "W": "WEST"}
+        self.manual_status_label.configure(text=f"Selected: {direction_names[direction_code]}")
+        # Update manual direction in signal engine
+        self.signal.set_manual_direction(direction_code)
+        # Log manual override
+        self.logger.log_manual_override(direction_code, f"Manual control: {direction_names[direction_code]} signal activated")
 
     def read(self, cap):
 
@@ -219,8 +335,15 @@ class App:
         else:
             counts = {"N": 0, "E": 0, "W": 0, "S": 0}
 
-        self.signal.update(counts)
-        self.signal.step()
+        # Handle AI vs Manual mode
+        if self.control_mode == "AI":
+            self.signal.update(counts)
+            self.signal.step()
+        else:
+            # Manual mode: only update count info, don't advance signal
+            self.signal.update(counts)
+            # Manual direction is already set via set_manual_direction()
+
         statuses = self.signal.direction_status()
         remaining = self.signal.remaining_time()
         duration = self.signal.duration
@@ -235,14 +358,39 @@ class App:
         if self.signal.state.endswith("YELLOW"):
             state_title += " (YELLOW)"
 
+        # Log vehicle counts
+        self.logger.log_vehicle_counts(counts)
+
+        # Log signal changes (when state changes)
+        if self.last_logged_state != self.signal.state:
+            self.logger.log_signal_change(self.signal.state, duration, counts)
+            self.last_logged_state = self.signal.state
+
+        # Determine timer color based on current signal state
+        if self.signal.state.endswith("GREEN"):
+            timer_color = "#34d399"  # Green
+            progress_color = "#34d399"
+        elif self.signal.state.endswith("YELLOW"):
+            timer_color = "#fbbf24"  # Yellow
+            progress_color = "#fbbf24"
+        else:
+            timer_color = "#ef4444"  # Red
+            progress_color = "#ef4444"
+
         self.state_label.configure(
             text=state_title,
-            text_color="#34d399" if self.signal.state.endswith("GREEN") else "#fbbf24"
+            text_color=timer_color
         )
-        self.timer_label.configure(text=f"Remaining: {remaining}s")
-        self.duration_label.configure(text=f"Current green length: {duration}s")
+        self.timer_label.configure(
+            text=f"Remaining: {remaining}s",
+            text_color=timer_color
+        )
+        self.duration_label.configure(
+            text=f"Current green length: {duration}s",
+            text_color=timer_color
+        )
         self.progress.set(progress)
-        self.progress.configure(progress_color="#34d399" if self.signal.state.endswith("GREEN") else "#fbbf24")
+        self.progress.configure(progress_color=progress_color)
 
         self.stats_labels["Total vehicles"].configure(text=f"Total vehicles: {total}")
         self.stats_labels["NS flow"].configure(text=f"NS flow: {ns_flow}")
@@ -252,10 +400,22 @@ class App:
         self.stats_labels["WEST"].configure(text=f"WEST: {counts['W']}")
         self.stats_labels["SOUTH"].configure(text=f"SOUTH: {counts['S']}")
 
-        self.timing_labels["NORTH"].configure(text=f"NORTH green time: {self.signal.planned_durations.get('N', 0)}s")
-        self.timing_labels["EAST"].configure(text=f"EAST green time: {self.signal.planned_durations.get('E', 0)}s")
-        self.timing_labels["SOUTH"].configure(text=f"SOUTH green time: {self.signal.planned_durations.get('S', 0)}s")
-        self.timing_labels["WEST"].configure(text=f"WEST green time: {self.signal.planned_durations.get('W', 0)}s")
+        # Update timing labels with direction-specific colors
+        direction_codes = {"NORTH": "N", "EAST": "E", "SOUTH": "S", "WEST": "W"}
+        for dir_name, dir_code in direction_codes.items():
+            dir_status = statuses[dir_code]
+            if dir_status == "GREEN":
+                dir_color = "#34d399"  # Green
+            elif dir_status == "YELLOW":
+                dir_color = "#fbbf24"  # Yellow
+            else:
+                dir_color = "#ef4444"  # Red
+            
+            timing_text = f"{dir_name} green time: {self.signal.planned_durations.get(dir_code, 0)}s"
+            self.timing_labels[dir_name].configure(
+                text=timing_text,
+                text_color=dir_color
+            )
 
         if final is not None:
             img = Image.fromarray(cv2.cvtColor(final, cv2.COLOR_BGR2RGB))
