@@ -3,10 +3,12 @@ import os
 import customtkinter as ctk
 from PIL import Image
 from customtkinter import CTkImage
+import webbrowser
 
 from detector import get_counts
 from signal_engine import TrafficSignal
 from data_logger import TrafficDataLogger
+from analytics import TrafficAnalytics
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
@@ -119,6 +121,9 @@ class App:
         self.logger.log_mode_change("AI_MODE", "System started")
         self.last_logged_state = None
 
+        # Initialize analytics
+        self.analytics = TrafficAnalytics()
+
         # ---------------- UI ----------------
         # Header Frame for Mode Selection
         self.header_frame = ctk.CTkFrame(self.root, fg_color="#111827")
@@ -148,6 +153,17 @@ class App:
             fg_color="#22c55e" if self.control_mode == "MANUAL" else "#374151"
         )
         self.manual_btn.pack(side="left", padx=5)
+
+        self.analytics_btn = ctk.CTkButton(
+            self.header_frame, 
+            text="📊 ANALYTICS", 
+            width=120, 
+            height=35,
+            font=("Arial", 12, "bold"),
+            command=self.show_analytics,
+            fg_color="#8b5cf6"
+        )
+        self.analytics_btn.pack(side="left", padx=5)
 
         # Main content frame
         self.main_frame = ctk.CTkFrame(self.root, fg_color="#111827")
@@ -279,6 +295,19 @@ class App:
         self.signal.set_manual_direction(direction_code)
         # Log manual override
         self.logger.log_manual_override(direction_code, f"Manual control: {direction_names[direction_code]} signal activated")
+
+    def show_analytics(self):
+        """Display analytics report in new window"""
+        # Generate HTML report
+        report_file = "traffic_report_latest.html"
+        self.analytics.generate_html_report(report_file)
+        
+        # Open in default browser
+        report_path = os.path.abspath(report_file)
+        webbrowser.open(f'file://{report_path}')
+        
+        # Also print to console
+        self.analytics.print_daily_report()
 
     def read(self, cap):
 
