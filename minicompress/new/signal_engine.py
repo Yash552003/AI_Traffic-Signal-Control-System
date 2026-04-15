@@ -5,11 +5,12 @@ class TrafficSignal:
 
     def __init__(self):
 
-        self.state = "NS"
+        self.state = "N_GREEN"
         self.start_time = time.time()
 
-        self.min_green = 10
+        self.min_green = 30
         self.max_green = 90
+        self.yellow_duration = 5
         self.duration = 30
 
         self.counts = {"N": 0, "S": 0, "E": 0, "W": 0}
@@ -17,35 +18,56 @@ class TrafficSignal:
     def update(self, counts):
 
         self.counts = counts
+        self.planned_durations = self.compute_planned_durations()
 
-        ns = counts["N"] + counts["S"]
-        ew = counts["E"] + counts["W"]
-        total = ns + ew
+        total = sum(counts.values())
 
         if total == 0:
-            self.duration = 30
+            self.duration = 60
             return
 
-        if self.state == "NS":
-            active = ns
+        if self.state.endswith("GREEN"):
+            direction = self.state.split("_")[0]
+            self.duration = self.planned_durations.get(direction, self.min_green)
         else:
-            active = ew
+            self.duration = self.yellow_duration
 
-        ratio = active / total
-        self.duration = max(self.min_green, min(self.max_green, int(20 + ratio * 70)))
+    def compute_planned_durations(self):
+
+        total = sum(self.counts.values())
+        durations = {}
+
+        if total == 0:
+            return {d: 60 for d in ["N", "E", "S", "W"]}
+
+        for direction in ["N", "E", "S", "W"]:
+            freq = self.counts.get(direction, 0)
+            ratio = freq / total
+            durations[direction] = max(self.min_green, min(self.max_green, int(self.min_green + (1 - ratio) * (self.max_green - self.min_green))))
+
+        return durations
+
+    def next_green_direction(self):
+
+        current = self.state.split("_")[0]
+        candidates = [d for d in ["N", "E", "S", "W"] if d != current]
+        return max(candidates, key=lambda d: self.counts.get(d, 0))
 
     def step(self):
 
         now = time.time()
         elapsed = now - self.start_time
 
-        if elapsed < self.min_green:
+        if elapsed < self.duration:
             return self.state
 
-        if elapsed >= self.duration:
-            self.state = "EW" if self.state == "NS" else "NS"
-            self.start_time = now
+        if self.state.endswith("GREEN"):
+            self.state = f"{self.state.split('_')[0]}_YELLOW"
+        else:
+            next_dir = self.next_green_direction()
+            self.state = f"{next_dir}_GREEN"
 
+        self.start_time = now
         return self.state
 
     def remaining_time(self):
@@ -59,3 +81,23 @@ class TrafficSignal:
         if self.duration <= 0:
             return 0.0
         return min(1.0, max(0.0, elapsed / self.duration))
+
+    def direction_status(self):
+
+        if self.state == "N_GREEN":
+            return {"N": "GREEN", "E": "RED", "S": "RED", "W": "RED"}
+        if self.state == "N_YELLOW":
+            return {"N": "YELLOW", "E": "RED", "S": "RED", "W": "RED"}
+        if self.state == "E_GREEN":
+            return {"N": "RED", "E": "GREEN", "S": "RED", "W": "RED"}
+        if self.state == "E_YELLOW":
+            return {"N": "RED", "E": "YELLOW", "S": "RED", "W": "RED"}
+        if self.state == "S_GREEN":
+            return {"N": "RED", "E": "RED", "S": "GREEN", "W": "RED"}
+        if self.state == "S_YELLOW":
+            return {"N": "RED", "E": "RED", "S": "YELLOW", "W": "RED"}
+        if self.state == "W_GREEN":
+            return {"N": "RED", "E": "RED", "S": "RED", "W": "GREEN"}
+        if self.state == "W_YELLOW":
+            return {"N": "RED", "E": "RED", "S": "RED", "W": "YELLOW"}
+        return {"N": "RED", "S": "RED", "E": "RED", "W": "RED"}

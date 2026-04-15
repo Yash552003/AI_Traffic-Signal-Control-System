@@ -1,0 +1,9 @@
+venv/
+__pycache__/
+*.pyc
+*.pyd
+*.dll
+*.mp4
+*.avi
+*.mov
+.env

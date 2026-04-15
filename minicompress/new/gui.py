@@ -11,18 +11,37 @@ ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
 
+def color_for_status(status):
+    return {
+        "GREEN": (0, 255, 0),
+        "YELLOW": (0, 255, 255),
+        "RED": (0, 0, 255),
+    }.get(status, (255, 255, 255))
+
+
 # ---------------- SIMPLE HEADER (CLEAN CCTV STYLE) ----------------
-def add_header(frame, text):
+def add_header(frame, direction, status, remaining):
 
-    cv2.rectangle(frame, (0, 0), (300, 25), (0, 0, 0), -1)
-
+    cv2.rectangle(frame, (0, 0), (300, 25), (12, 18, 25), -1)
+    badge_color = color_for_status(status)
+    cv2.rectangle(frame, (4, 4), (16, 16), badge_color, -1)
     cv2.putText(
         frame,
-        text,
-        (8, 18),
+        f"{direction} | {status}",
+        (24, 18),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.5,
-        (255, 255, 255),
+        0.45,
+        (220, 220, 220),
+        1,
+        cv2.LINE_AA
+    )
+    cv2.putText(
+        frame,
+        f"{remaining}s",
+        (220, 18),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.45,
+        (180, 180, 180),
         1,
         cv2.LINE_AA
     )
@@ -31,33 +50,32 @@ def add_header(frame, text):
 
 
 # ---------------- SPACING BORDER ----------------
-def add_border(frame):
+def add_border(frame, color):
 
     return cv2.copyMakeBorder(
         frame,
         5, 5, 8, 8,
         cv2.BORDER_CONSTANT,
-        value=[25, 25, 25]
+        value=color
     )
 
 
-def add_overlay(frame, counts, state, remaining, duration):
+def add_screen_overlay(frame, direction, status, remaining):
 
     if frame is None:
         return frame
 
-    overlay = frame.copy()
-    cv2.rectangle(overlay, (0, 0), (frame.shape[1], 100), (18, 35, 66), -1)
-    cv2.addWeighted(overlay, 0.5, frame, 0.5, 0, frame)
+    label = f"{direction} | {status}"
+    cv2.rectangle(frame, (0, 0), (220, 30), (0, 0, 0), -1)
+    cv2.putText(frame, label, (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(frame, f"{remaining}s", (230, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1, cv2.LINE_AA)
 
-    cv2.putText(frame, f"ACTIVE PHASE: {state}", (20, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (255, 255, 255), 2, cv2.LINE_AA)
-    cv2.putText(frame, f"REMAINING: {remaining}s", (20, 62), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (220, 220, 220), 1, cv2.LINE_AA)
-    cv2.putText(frame, f"DURATION: {duration}s", (280, 62), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (220, 220, 220), 1, cv2.LINE_AA)
-
-    cv2.putText(frame, f"N: {counts['N']}", (20, 130), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 147), 2, cv2.LINE_AA)
-    cv2.putText(frame, f"E: {counts['E']}", (340, 130), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 147), 2, cv2.LINE_AA)
-    cv2.putText(frame, f"W: {counts['W']}", (20, 360), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 147), 2, cv2.LINE_AA)
-    cv2.putText(frame, f"S: {counts['S']}", (340, 360), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 147), 2, cv2.LINE_AA)
+    if status == "RED":
+        cv2.rectangle(frame, (10, 35), (290, 195), (0, 0, 255), 2)
+    elif status == "YELLOW":
+        cv2.rectangle(frame, (10, 35), (290, 195), (0, 255, 255), 2)
+    else:
+        cv2.rectangle(frame, (10, 35), (290, 195), (0, 255, 0), 2)
 
     return frame
 
@@ -68,7 +86,7 @@ class App:
 
         self.root = ctk.CTk()
         self.root.title("🚦 SMART TRAFFIC SIGNAL CONTROL")
-        self.root.geometry("1280x820")
+        self.root.geometry("1320x860")
         self.root.configure(fg_color="#0f1724")
 
         BASE = os.path.dirname(__file__)
@@ -79,6 +97,13 @@ class App:
             "EAST": cv2.VideoCapture(os.path.join(BASE, "videos/cam2.mp4")),
             "WEST": cv2.VideoCapture(os.path.join(BASE, "videos/cam3.mp4")),
             "SOUTH": cv2.VideoCapture(os.path.join(BASE, "videos/cam4.mp4")),
+        }
+
+        self.last_frames = {
+            "NORTH": None,
+            "EAST": None,
+            "WEST": None,
+            "SOUTH": None,
         }
 
         self.signal = TrafficSignal()
@@ -102,13 +127,13 @@ class App:
         self.title_label = ctk.CTkLabel(self.info_frame, text="TRAFFIC CONTROL DASHBOARD", font=("Arial", 18, "bold"))
         self.title_label.pack(pady=(20, 8))
 
-        self.state_label = ctk.CTkLabel(self.info_frame, text="Phase: NS", font=("Arial", 20, "bold"))
+        self.state_label = ctk.CTkLabel(self.info_frame, text="Phase: NS_GREEN", font=("Arial", 20, "bold"))
         self.state_label.pack(pady=10)
 
         self.timer_label = ctk.CTkLabel(self.info_frame, text="Remaining: 0s", font=("Arial", 16))
         self.timer_label.pack(pady=4)
 
-        self.duration_label = ctk.CTkLabel(self.info_frame, text="Green duration: 30s", font=("Arial", 14))
+        self.duration_label = ctk.CTkLabel(self.info_frame, text="Current phase length: 30s", font=("Arial", 14))
         self.duration_label.pack(pady=4)
 
         self.progress = ctk.CTkProgressBar(self.info_frame, width=280)
@@ -121,9 +146,15 @@ class App:
             label.pack(fill="x", padx=18, pady=3)
             self.stats_labels[label_text] = label
 
+        self.timing_labels = {}
+        for direction in ["NORTH", "EAST", "SOUTH", "WEST"]:
+            label = ctk.CTkLabel(self.info_frame, text=f"{direction} green time: 0s", anchor="w", font=("Arial", 14))
+            label.pack(fill="x", padx=18, pady=3)
+            self.timing_labels[direction] = label
+
         self.help_label = ctk.CTkLabel(
             self.info_frame,
-            text="High traffic gets adaptive green time.\nLow traffic is still cleared quickly for balanced flow.",
+            text="Only one direction moves at a time. Green opens the active road, yellow clears it, then the next direction turns green.",
             font=("Arial", 12),
             wraplength=280,
             justify="left"
@@ -133,7 +164,6 @@ class App:
         self.loop()
         self.root.mainloop()
 
-    # ---------------- SAFE FRAME ----------------
     def read(self, cap):
 
         ret, frame = cap.read()
@@ -144,50 +174,75 @@ class App:
 
         return frame
 
-    # ---------------- MAIN LOOP ----------------
     def loop(self):
 
-        n = cv2.resize(self.read(self.caps["NORTH"]), (300, 200))
-        e = cv2.resize(self.read(self.caps["EAST"]), (300, 200))
-        w = cv2.resize(self.read(self.caps["WEST"]), (300, 200))
-        s = cv2.resize(self.read(self.caps["SOUTH"]), (300, 200))
+        counts = {"N": 0, "E": 0, "W": 0, "S": 0}
 
-        n = add_header(n, "NORTH")
-        e = add_header(e, "EAST")
-        w = add_header(w, "WEST")
-        s = add_header(s, "SOUTH")
-
-        n = add_border(n)
-        e = add_border(e)
-        w = add_border(w)
-        s = add_border(s)
-
-        top = cv2.hconcat([n, e])
-        bottom = cv2.hconcat([w, s])
-        final = cv2.vconcat([top, bottom])
-
-        counts, final = get_counts(final)
-
-        self.signal.update(counts)
-        state = self.signal.step()
+        statuses = self.signal.direction_status()
         remaining = self.signal.remaining_time()
         duration = self.signal.duration
         progress = self.signal.progress()
 
-        final = add_overlay(final, counts, state, remaining, duration)
+        frames = {}
+        for direction in ["NORTH", "EAST", "WEST", "SOUTH"]:
+            status = statuses[direction[0]]
+            if status == "RED" and self.last_frames[direction] is not None:
+                frame = self.last_frames[direction].copy()
+            else:
+                frame = self.read(self.caps[direction])
+                if frame is None:
+                    frame = self.last_frames[direction] if self.last_frames[direction] is not None else None
+
+            if frame is not None:
+                frame = cv2.resize(frame, (300, 200))
+                self.last_frames[direction] = frame.copy()
+            frames[direction] = frame
+
+        for direction in ["NORTH", "EAST", "WEST", "SOUTH"]:
+            status = statuses[direction[0]]
+            frame = frames[direction]
+            if frame is not None:
+                frame = add_header(frame, direction, status, remaining)
+                frame = add_border(frame, color_for_status(status))
+            frames[direction] = frame
+
+        if any(f is None for f in frames.values()):
+            valid_frames = [f for f in frames.values() if f is not None]
+            final = valid_frames[0] if valid_frames else None
+        else:
+            top = cv2.hconcat([frames["NORTH"], frames["EAST"]])
+            bottom = cv2.hconcat([frames["WEST"], frames["SOUTH"]])
+            final = cv2.vconcat([top, bottom])
+
+        if final is not None:
+            counts, final = get_counts(final)
+        else:
+            counts = {"N": 0, "E": 0, "W": 0, "S": 0}
+
+        self.signal.update(counts)
+        self.signal.step()
+        statuses = self.signal.direction_status()
+        remaining = self.signal.remaining_time()
+        duration = self.signal.duration
+        progress = self.signal.progress()
 
         total = sum(counts.values())
         ns_flow = counts["N"] + counts["S"]
         ew_flow = counts["E"] + counts["W"]
+        current_direction = self.signal.state.split("_")[0]
+
+        state_title = f"Phase: {current_direction}"
+        if self.signal.state.endswith("YELLOW"):
+            state_title += " (YELLOW)"
 
         self.state_label.configure(
-            text=f"Phase: {state}",
-            text_color="#34d399" if state == "NS" else "#60a5fa"
+            text=state_title,
+            text_color="#34d399" if self.signal.state.endswith("GREEN") else "#fbbf24"
         )
         self.timer_label.configure(text=f"Remaining: {remaining}s")
-        self.duration_label.configure(text=f"Green duration: {duration}s")
+        self.duration_label.configure(text=f"Current green length: {duration}s")
         self.progress.set(progress)
-        self.progress.configure(progress_color="#34d399" if state == "NS" else "#60a5fa")
+        self.progress.configure(progress_color="#34d399" if self.signal.state.endswith("GREEN") else "#fbbf24")
 
         self.stats_labels["Total vehicles"].configure(text=f"Total vehicles: {total}")
         self.stats_labels["NS flow"].configure(text=f"NS flow: {ns_flow}")
@@ -197,11 +252,16 @@ class App:
         self.stats_labels["WEST"].configure(text=f"WEST: {counts['W']}")
         self.stats_labels["SOUTH"].configure(text=f"SOUTH: {counts['S']}")
 
-        img = Image.fromarray(cv2.cvtColor(final, cv2.COLOR_BGR2RGB))
-        imgtk = CTkImage(light_image=img, size=(960, 640))
+        self.timing_labels["NORTH"].configure(text=f"NORTH green time: {self.signal.planned_durations.get('N', 0)}s")
+        self.timing_labels["EAST"].configure(text=f"EAST green time: {self.signal.planned_durations.get('E', 0)}s")
+        self.timing_labels["SOUTH"].configure(text=f"SOUTH green time: {self.signal.planned_durations.get('S', 0)}s")
+        self.timing_labels["WEST"].configure(text=f"WEST green time: {self.signal.planned_durations.get('W', 0)}s")
 
-        self.video_label.configure(image=imgtk)
-        self.video_label.image = imgtk
+        if final is not None:
+            img = Image.fromarray(cv2.cvtColor(final, cv2.COLOR_BGR2RGB))
+            imgtk = CTkImage(light_image=img, size=(960, 640))
+            self.video_label.configure(image=imgtk)
+            self.video_label.image = imgtk
 
         self.root.after(50, self.loop)
 
